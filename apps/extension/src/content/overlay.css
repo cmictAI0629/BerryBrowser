@@ -383,3 +383,46 @@
     min-height: 44px;
   }
 }
+
+/* OneBerryWiki: BerryBrowser Cyan Porcelain frosted dark glass overlay theme */
+.bsk-cooperation,
+.bsk-cooperation-target {
+  --bsk-coop-orange: #22d3ee;
+  --bsk-coop-ink: #67e8f9;
+  --bsk-coop-soft: rgba(34, 211, 238, 0.14);
+  --bsk-coop-action: #0891b2;
+  --bsk-coop-action-text: #ffffff;
+  --bsk-coop-surface: rgba(15, 23, 42, 0.92);
+  --bsk-coop-text: #f8fafc;
+  --bsk-coop-muted: #94a3b8;
+  --bsk-coop-line: rgba(148, 163, 184, 0.18);
+  --bsk-coop-warm-line: rgba(34, 211, 238, 0.34);
+  --bsk-coop-hover: rgba(34, 211, 238, 0.16);
+  --bsk-coop-shadow: rgba(8, 145, 178, 0.36);
+}
+
+.bsk-cooperation {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-radius: 22px;
+  box-shadow:
+    0 18px 42px -14px rgba(8, 145, 178, 0.45),
+    0 0 0 1px rgba(34, 211, 238, 0.22);
+  font-family:
+    "Microsoft YaHei UI", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.bsk-cooperation-primary {
+  background: linear-gradient(135deg, #06b6d4 0%, #0891b2 65%, #0e7490 100%) !important;
+  box-shadow: 0 6px 16px -6px rgba(6, 182, 212, 0.65);
+}
+
+.bsk-cooperation-stop {
+  border-color: rgba(244, 63, 94, 0.36) !important;
+  color: #fda4af !important;
+}
+
+.bsk-cooperation-stop:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.18) !important;
+  color: #ffffff !important;
+}

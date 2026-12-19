@@ -1,50 +1,155 @@
 /*
- * BerryBrowser：换成 OneBerryWiki 的视觉（默认主题色 #0891b2、冷灰底、半透明卡片、雅黑 / 苹方）。
+ * BerryBrowser：OneBerryWiki「青瓷玻璃 · Cyan Porcelain」高端视觉体系。
  * 上游 tailwind.css 的 :root / .dark 是一套暖橙色；这里用更高的特异性（:root:root、.dark.dark）覆盖，
- * 所以放在文件开头 @import 也能生效，上游文件只多一行引入，合并上游时不冲突。见仓库根目录 BERRY.md。
+ * 并通过 data-slot 选择器精修 Popup 英雄卡、地址胶囊、主按钮与元信息条，上游文件零冲突。见 BERRY.md。
  */
 :root:root {
-  --background: #f4f7fb;
-  --foreground: #1f2328;
-  --card: rgba(255, 255, 255, 0.86);
-  --card-foreground: #1f2328;
+  --background: #f5f8fc;
+  --foreground: #0f172a;
+  --card: rgba(255, 255, 255, 0.92);
+  --card-foreground: #0f172a;
   --primary: #0891b2;
   --primary-foreground: #ffffff;
-  --secondary: #e7f4f8;
+  --secondary: #e7f5f9;
   --secondary-foreground: #0e5566;
-  --muted: #eef2f7;
-  --muted-foreground: #5b6270;
-  --accent: #e7f4f8;
+  --muted: #edf3f9;
+  --muted-foreground: #475569;
+  --accent: #e7f5f9;
   --accent-foreground: #0e5566;
-  --destructive: #e34d59;
+  --destructive: #e11d48;
   --destructive-foreground: #ffffff;
-  --border: #e3e8ef;
-  --input: #dde3eb;
+  --border: rgba(15, 23, 42, 0.08);
+  --input: rgba(15, 23, 42, 0.12);
   --ring: #0891b2;
-  --radius: 0.875rem;
+  --radius: 0.9375rem;
+  --berry-glow: rgba(6, 182, 212, 0.17);
+  --berry-hero-grad: linear-gradient(
+    145deg,
+    rgba(6, 182, 212, 0.11) 0%,
+    rgba(255, 255, 255, 0.96) 54%,
+    rgba(8, 145, 178, 0.05) 100%
+  );
+  --berry-hero-border: rgba(8, 145, 178, 0.24);
+  --berry-btn-grad: linear-gradient(135deg, #06b6d4 0%, #0891b2 58%, #0e7490 100%);
+  --berry-card-shadow:
+    0 2px 10px -4px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 .dark.dark {
-  --background: #0f1115;
-  --foreground: #e8eaed;
-  --card: rgba(24, 27, 34, 0.86);
-  --card-foreground: #e8eaed;
-  --primary: #22b8d6;
+  --background: #0e141f;
+  --foreground: #f1f5f9;
+  --card: rgba(20, 27, 39, 0.9);
+  --card-foreground: #f1f5f9;
+  --primary: #22d3ee;
   --primary-foreground: #04212a;
-  --secondary: #16323b;
-  --secondary-foreground: #bdeaf4;
-  --muted: #1d2129;
-  --muted-foreground: #a3a9b5;
-  --accent: #16323b;
-  --accent-foreground: #bdeaf4;
-  --destructive: #c2404b;
+  --secondary: #16323d;
+  --secondary-foreground: #baeef8;
+  --muted: #1a2434;
+  --muted-foreground: #94a3b8;
+  --accent: #16323d;
+  --accent-foreground: #baeef8;
+  --destructive: #fb7185;
   --destructive-foreground: #ffffff;
-  --border: #2a2f39;
-  --input: #323845;
-  --ring: #22b8d6;
+  --border: rgba(148, 163, 184, 0.15);
+  --input: rgba(148, 163, 184, 0.2);
+  --ring: #22d3ee;
+  --berry-glow: rgba(34, 211, 238, 0.18);
+  --berry-hero-grad: linear-gradient(
+    145deg,
+    rgba(34, 211, 238, 0.14) 0%,
+    rgba(20, 27, 39, 0.96) 56%,
+    rgba(8, 145, 178, 0.07) 100%
+  );
+  --berry-hero-border: rgba(34, 211, 238, 0.3);
+  --berry-btn-grad: linear-gradient(135deg, #22d3ee 0%, #0891b2 65%, #0e7490 100%);
+  --berry-card-shadow:
+    0 6px 18px -8px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-/* 与 OneBerryWiki 网页端同一套字体 */
+/* 与 OneBerryWiki 网页端同一套字体与抗锯齿 */
 :root:root body {
-  font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family:
+    "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 顶部青瓷环境光晕画布 */
+:root:root [data-slot="popup-root"] {
+  background:
+    radial-gradient(ellipse 92% 42% at 88% 0%, var(--berry-glow), transparent 66%),
+    var(--background);
+  padding: 14px;
+}
+
+/* 品牌头徽标微光投影 */
+:root:root [data-slot="popup-brand-logo"] {
+  border-radius: 9px;
+  box-shadow: 0 6px 14px -6px rgba(8, 145, 178, 0.55);
+}
+
+:root:root [data-slot="popup-brand-header"] h1 {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* 连接中枢英雄卡 */
+:root:root [data-slot="popup-connection-card"] {
+  background: var(--berry-hero-grad);
+  border-color: var(--berry-hero-border);
+  border-radius: 16px;
+  padding: 13px;
+  box-shadow: var(--berry-card-shadow);
+}
+
+/* 当前连接地址胶囊条 */
+:root:root [data-slot="popup-current-connection"] {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--muted);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+/* 其他卡片统一玻璃内高光 */
+:root:root [data-slot="popup-control-hints-card"],
+:root:root [data-slot="popup-root"] section.rounded-xl {
+  border-radius: 15px;
+  box-shadow: var(--berry-card-shadow);
+}
+
+/* 主按钮青瓷渐变与微光投影 */
+:root:root [data-slot="button"][data-variant="default"] {
+  background: var(--berry-btn-grad);
+  border: none;
+  color: #ffffff;
+  font-weight: 600;
+  border-radius: 11px;
+  box-shadow: 0 8px 18px -8px rgba(8, 145, 178, 0.68);
+  transition: filter 0.15s ease, transform 0.12s ease;
+}
+
+:root:root [data-slot="button"][data-variant="default"]:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+:root:root [data-slot="button"][data-variant="default"]:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* 输入框聚焦青瓷环 */
+:root:root [data-slot="input"] {
+  border-radius: 11px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+/* 底部元信息与实例 ID 徽章 */
+:root:root [data-slot="popup-instance-id"] {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--muted);
+  border: 1px solid var(--border);
 }
