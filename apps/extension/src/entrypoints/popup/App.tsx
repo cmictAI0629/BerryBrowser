@@ -3,13 +3,13 @@ import { Badge, Button, Input, Label } from "@browser-skill/ui";
 import { RiArrowLeftLine, RiArrowRightSLine, RiCheckLine, RiFileCopyLine } from "@remixicon/react";
 import { type ChangeEvent, useEffect, useState } from "react";
 import { AuditPanel } from "@/components/audit-panel";
-import { compareProtocol } from "@/lib/semver";
 import { PROTOCOL_VERSION } from "@/transport/handshake";
 import functionIconUrl from "../../../assets/function.svg";
 import { BrowserProfile } from "./browser-profile";
 import { ConnectionSettings } from "./connection-settings";
 import { ConnectionStatusIndicator } from "./connection-status-indicator";
 import { CurrentTasks } from "./current-tasks";
+import { DaemonUpgradeNotice } from "./daemon-upgrade-notice";
 import { DebugPanel } from "./debug-panel";
 import { POPUP_FEATURES, type PopupView } from "./features";
 import { InteractionSettings } from "./interaction-settings";
@@ -18,6 +18,7 @@ import { SettingInfo } from "./setting-info";
 import { Switch } from "./switch";
 import { type PopupStatusState, useConnectionState } from "./use-connection-state";
 import { useControlHintsHidden } from "./use-control-hints-hidden";
+import { VideoPanel } from "./video-panel";
 
 const STATE_LABEL_KEYS = {
   disconnected: "popup.stateLabel.disconnected",
@@ -77,10 +78,14 @@ export function App() {
   const isSkewed = statusState === "version_skew";
   const isDisconnected = statusState === "disconnected";
   const connectionLive = statusState === "connected" || isSkewed;
-  const daemonVersion = snapshot.handshake?.version ?? "—";
+  const daemonUpgrade =
+    snapshot.connectionEnabled &&
+    snapshot.state !== "connected" &&
+    snapshot.state !== "version_skew"
+      ? snapshot.daemonUpgradeRequired
+      : null;
+  const daemonVersion = snapshot.handshake?.version ?? daemonUpgrade?.daemonVersion ?? "—";
   const daemonProtocol = snapshot.handshake?.protocol_version ?? "—";
-  const interactionProtocolOrder = compareProtocol(daemonProtocol, "1.3");
-  const legacyInteraction = interactionProtocolOrder !== null && interactionProtocolOrder < 0;
   const extensionVersion = snapshot.extensionVersion || "—";
   const instanceId = snapshot.instanceId || "—";
 
@@ -115,17 +120,19 @@ export function App() {
   };
 
   const headerTitle =
-    view === "features"
-      ? t("popup.launcher.title")
-      : view === "debug"
-        ? t("debug.title")
-        : view === "record"
-          ? t("popup.record.sectionTitle")
-          : view === "long-screenshot"
-            ? t("longScreenshot.title")
-            : view === "audit"
-              ? t("audit.title")
-              : t("popup.brandName");
+    view === "video"
+      ? t("video.title")
+      : view === "features"
+        ? t("popup.launcher.title")
+        : view === "debug"
+          ? t("debug.title")
+          : view === "record"
+            ? t("popup.record.sectionTitle")
+            : view === "long-screenshot"
+              ? t("longScreenshot.title")
+              : view === "audit"
+                ? t("audit.title")
+                : t("popup.brandName");
 
   return (
     <main
@@ -181,6 +188,10 @@ export function App() {
         )}
       </header>
 
+      {daemonUpgrade && <DaemonUpgradeNotice upgrade={daemonUpgrade} error={snapshot.lastError} />}
+
+      {view === "video" && <VideoPanel />}
+
       {view === "main" && (
         <>
           <section
@@ -189,12 +200,49 @@ export function App() {
           >
             <div className="flex items-center justify-between gap-2" data-slot="popup-status">
               <div className="flex min-w-0 items-center gap-2">
-                <ConnectionStatusIndicator state={statusState} />
+                <ConnectionStatusIndicator
+                  state={statusState}
+                  className={
+                    statusState === "disabled"
+                      ? undefined
+                      : ["pairing_required", "server_unverified", "daemon_too_old"].includes(
+                            snapshot.localAuth?.state ?? "",
+                          )
+                        ? "bg-destructive"
+                        : undefined
+                  }
+                />
                 <span className="truncate text-sm font-medium" data-slot="popup-state-label">
-                  {t(STATE_LABEL_KEYS[statusState])}
+                  {t(
+                    statusState !== "disabled" && snapshot.localAuth?.state === "pairing_required"
+                      ? "popup.localAuth.required"
+                      : STATE_LABEL_KEYS[statusState],
+                  )}
                 </span>
               </div>
               <div className="flex shrink-0 items-center gap-2">
+                {connectionLive && snapshot.localAuth === null && (
+                  <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                    {t("popup.connectionRemote")}
+                  </Badge>
+                )}
+                {connectionLive &&
+                  snapshot.localAuth &&
+                  ["verified", "unverified_local"].includes(snapshot.localAuth.state) && (
+                    <Badge
+                      variant="outline"
+                      className="px-1.5 py-0 text-[10px]"
+                      data-slot="local-auth-badge"
+                    >
+                      {t(
+                        snapshot.localAuth.state === "verified"
+                          ? "popup.localAuth.verified"
+                          : snapshot.localAuth.reason === "unpaired"
+                            ? "popup.localAuth.unpaired"
+                            : "popup.localAuth.unverified",
+                      )}
+                    </Badge>
+                  )}
                 {isSkewed && (
                   <Badge
                     variant="outline"
@@ -217,21 +265,18 @@ export function App() {
                 className="mt-2 text-xs leading-snug text-muted-foreground"
                 data-slot="popup-version-skew-warning"
               >
-                {t(
-                  legacyInteraction
-                    ? "popup.interactionCompatibilityWarning"
-                    : "popup.versionSkewWarning",
-                  {
-                    extensionProtocol: PROTOCOL_VERSION,
-                    cliProtocol: daemonProtocol,
-                  },
-                )}
+                {t("popup.versionSkewWarning", {
+                  extensionProtocol: PROTOCOL_VERSION,
+                  cliProtocol: daemonProtocol,
+                })}
               </p>
             )}
             <ConnectionSettings
               connectionEnabled={snapshot.connectionEnabled}
-              disconnected={isDisconnected && !snapshot.lastError}
+              disconnected={isDisconnected && !snapshot.lastError && !daemonUpgrade}
               connected={connectionLive}
+              localAuth={snapshot.localAuth}
+              instanceId={snapshot.instanceId}
             />
             {/* BerryBrowser: naming the browser and copying profile instructions only matter when an
                 agent must pick among several browsers, so they sit in a collapsed section. */}
@@ -284,7 +329,7 @@ export function App() {
 
           <CurrentTasks enabled={connectionLive} />
 
-          {snapshot.lastError && (
+          {snapshot.lastError && !daemonUpgrade && (
             <div
               className="rounded-lg border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs leading-snug text-destructive"
               data-slot="popup-error"

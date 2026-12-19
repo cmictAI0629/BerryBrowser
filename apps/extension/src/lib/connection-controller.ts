@@ -1,15 +1,23 @@
 import {
   EXTENSION_VERSION,
+  type HandshakeRejectedError,
   MIN_COMPATIBLE_PROTOCOL,
   PROTOCOL_VERSION,
   performHandshake,
 } from "../transport/handshake";
+import type { LocalAuthStatus } from "../transport/local-auth";
 import type { Transport } from "../transport/transport";
 import type { ConnectionState, HandshakeResult } from "../transport/types";
 import { getLabel, getOrCreateInstanceId } from "./instance-id";
 import { compareProtocol, parseProtocolMajor } from "./semver";
 
 const HANDSHAKE_RETRY_DELAY_MS = 1_000;
+
+export interface DaemonUpgradeRequired {
+  daemonVersion: string | null;
+  daemonProtocolVersion: string;
+  requiredProtocolVersion: string;
+}
 
 export interface SnapshotInfo {
   state: ConnectionState;
@@ -18,7 +26,9 @@ export interface SnapshotInfo {
   extensionVersion: string;
   handshake: HandshakeResult | null;
   lastError: string | null;
+  daemonUpgradeRequired?: DaemonUpgradeRequired | null;
   connectionEnabled: boolean;
+  localAuth?: LocalAuthStatus | null;
 }
 
 type Listener = (s: SnapshotInfo) => void;
@@ -48,6 +58,17 @@ export class ConnectionController {
     this.auditEnabled = enabled;
   }
   private lastError: string | null = null;
+  private daemonUpgradeRequired: DaemonUpgradeRequired | null = null;
+  private localAuth: LocalAuthStatus | null = null;
+
+  setLocalAuth(status: LocalAuthStatus | null): void {
+    this.localAuth = status;
+    this.fire();
+  }
+
+  async retryConnection(): Promise<void> {
+    if (this.ready && this.connectionEnabled) await this.teardown(false);
+  }
   private connectionEnabled = true;
   private listeners = new Set<Listener>();
   private lifecycleHooks: ConnectionLifecycleHooks = {};
@@ -85,7 +106,9 @@ export class ConnectionController {
       extensionVersion: EXTENSION_VERSION,
       handshake: this.handshake,
       lastError: this.lastError,
+      daemonUpgradeRequired: this.daemonUpgradeRequired,
       connectionEnabled: this.connectionEnabled,
+      localAuth: this.localAuth,
     };
   }
 
@@ -120,7 +143,20 @@ export class ConnectionController {
         }
         return;
       }
-      if (!this.connectionEnabled || this.transition) return;
+      if (!this.connectionEnabled) return;
+      if (this.transition) {
+        // The socket reached OPEN while teardown was still running. teardown
+        // ends on "disconnected" and its requestConnect() then short-circuits
+        // on the live transport, leaving a connection nobody handshakes.
+        if (state === "connected") {
+          void Promise.resolve()
+            .then(() => {
+              if (this.transition) return this.disconnectTransport();
+            })
+            .catch((err) => this.reportError(err));
+        }
+        return;
+      }
       if (state === "connected") {
         this.hasConnected = true;
         this.startHandshake(browser);
@@ -140,6 +176,10 @@ export class ConnectionController {
     this.preferenceChanged = true;
     if (this.connectionEnabled === enabled) return;
     this.connectionEnabled = enabled;
+    if (!enabled) {
+      this.daemonUpgradeRequired = null;
+      this.lastError = null;
+    }
     this.fire();
     if (!this.ready) return;
     if (!enabled) await this.teardown(true);
@@ -152,10 +192,15 @@ export class ConnectionController {
       // Credentials may rotate while the same device is still waiting for
       // startup or cleanup. Apply the latest snapshot without another teardown.
       if (this.pendingConfiguration) this.pendingConfiguration = apply;
+      this.transport?.resetAuthenticationBackoff?.();
       return this.transition ?? Promise.resolve();
     }
+    this.daemonUpgradeRequired = null;
+    this.lastError = null;
     this.configurationKey = key;
     this.pendingConfiguration = apply;
+    this.transport?.resetAuthenticationBackoff?.();
+    this.fire();
     if (!this.ready) return Promise.resolve();
     return this.teardown(false);
   }
@@ -167,8 +212,19 @@ export class ConnectionController {
       void this.teardown(false);
       return;
     }
-    if (this.handshakeRetryTimer || !this.transport || this.transport.state !== "disconnected")
+    if (!this.transport || this.handshakeRetryTimer) return;
+    if (
+      this.transport.state === "connected" &&
+      this.currentState === "disconnected" &&
+      !this.handshakeAbort &&
+      !this.daemonUpgradeRequired
+    ) {
+      // Physical/controller split brain: the socket is open but no handshake
+      // owns it, and the transport refuses to connect again until it closes.
+      void this.teardown(false);
       return;
+    }
+    if (this.transport.state !== "disconnected") return;
     const generation = this.connectionGeneration;
     // Never hold the lifecycle operation open while an unreachable endpoint is
     // retrying: disabling or changing its configuration must remain possible.
@@ -219,13 +275,31 @@ export class ConnectionController {
           label: this.label,
           auditEnabled: this.auditEnabled,
         },
-        { signal },
+        {
+          signal,
+          onRejected: (error) => {
+            if (generation !== this.connectionGeneration || signal.aborted) return;
+            // Record before the promise settles: a daemon may send the rejection
+            // and close the socket before runHandshake's catch gets to run.
+            // A fresh reply supersedes the previous diagnosis; only transport
+            // failures retain an earlier daemon-upgrade requirement.
+            this.daemonUpgradeRequired = daemonUpgradeFromRejection(error);
+            this.lastError = error.message;
+            if (error.code === "pairing_required" && this.localAuth)
+              this.localAuth = { state: "pairing_required" };
+            this.fire();
+          },
+        },
       );
       if (generation !== this.connectionGeneration || signal.aborted) return;
       this.handshake = outcome.result;
       const verdict = computeConnectedState(outcome.result);
       if (verdict.kind === "rejected") {
         this.lastError = `version_too_old: ${verdict.reason}`;
+        this.daemonUpgradeRequired = daemonUpgradeFromVersion(
+          outcome.result.protocol_version,
+          outcome.result.version,
+        );
         this.handshake = null;
         // Preserve the rejection until the next explicit/wake-driven attempt.
         await this.disconnectTransport();
@@ -233,6 +307,7 @@ export class ConnectionController {
       }
       this.clearHandshakeRetry();
       this.lastError = null;
+      this.daemonUpgradeRequired = null;
       this.setState(verdict.kind);
     } catch (err) {
       if (generation !== this.connectionGeneration || signal.aborted || isAbortError(err)) return;
@@ -260,7 +335,7 @@ export class ConnectionController {
     this.cancelHandshake();
     this.clearHandshakeRetry();
     this.handshake = null;
-    this.lastError = null;
+    if (!this.daemonUpgradeRequired) this.lastError = null;
     this.setState("disconnected");
     this.fire();
     // Install the gate before disconnect can synchronously notify listeners.
@@ -293,7 +368,9 @@ export class ConnectionController {
   }
 
   private applyPendingConfiguration(): void {
-    this.pendingConfiguration?.();
+    if (!this.pendingConfiguration) return;
+    this.transport?.resetAuthenticationBackoff?.();
+    this.pendingConfiguration();
     this.pendingConfiguration = null;
   }
 
@@ -348,6 +425,25 @@ export class ConnectionController {
       }
     }
   }
+}
+
+function daemonUpgradeFromRejection(error: HandshakeRejectedError): DaemonUpgradeRequired | null {
+  if (error.code !== "version_too_old") return null;
+  return daemonUpgradeFromVersion(error.data?.daemon_protocol_version, error.data?.daemon_version);
+}
+
+function daemonUpgradeFromVersion(
+  protocol: unknown,
+  version: unknown,
+): DaemonUpgradeRequired | null {
+  if (typeof protocol !== "string") return null;
+  const order = compareProtocol(protocol, MIN_COMPATIBLE_PROTOCOL);
+  if (order === null || order >= 0) return null;
+  return {
+    daemonVersion: typeof version === "string" && version.trim() ? version : null,
+    daemonProtocolVersion: protocol,
+    requiredProtocolVersion: MIN_COMPATIBLE_PROTOCOL,
+  };
 }
 
 function isAbortError(err: unknown): boolean {

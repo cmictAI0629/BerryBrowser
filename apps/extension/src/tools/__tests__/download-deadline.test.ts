@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { rootEventSource } from "@/browser-driver/frame-handles";
 import { SessionManager } from "@/session-manager/manager";
 import type { ClickResult } from "@/transport/types";
 import { handleDownload } from "../download";
 import { captureBrowserDownload, type DownloadsApi } from "../download-capture";
-import type { CdpRunner } from "../shared";
+import { type CdpRunner, createStubCdpRunner } from "../shared";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -48,15 +49,15 @@ function fixture() {
     cancel: vi.fn(async () => {}),
     removeFile: vi.fn(async () => {}),
   };
-  let listener!: Parameters<NonNullable<CdpRunner["onEvent"]>>[0];
+  let listener!: Parameters<NonNullable<CdpRunner["onEvent"]>>[1];
   const dispose = vi.fn();
-  const cdp: CdpRunner = {
+  const cdp: CdpRunner = createStubCdpRunner({
     send: vi.fn(async () => ({})) as CdpRunner["send"],
-    onEvent: (callback) => {
+    onEvent: (_tabId, callback) => {
       listener = callback;
       return { dispose };
     },
-  };
+  });
   const item = {
     id: 9,
     url: "https://example.test/report",
@@ -67,13 +68,24 @@ function fixture() {
     totalBytes: 4,
   } as chrome.downloads.DownloadItem;
   const offer = () => {
-    listener({ tabId: 7 }, "Page.downloadWillBegin", {
+    listener(rootEventSource(7), "Page.downloadWillBegin", {
       url: item.url,
       suggestedFilename: item.filename,
     });
     onDeterminingFilename.emit(item, vi.fn());
   };
-  return { downloads, cdp, dispose, item, offer, onCreated, onChanged, onDeterminingFilename };
+  return {
+    downloads,
+    cdp,
+    dispose,
+    item,
+    offer,
+    onCreated,
+    onChanged,
+    onDeterminingFilename,
+    intent: (url: string, filename: string) =>
+      listener(rootEventSource(7), "Page.downloadWillBegin", { url, suggestedFilename: filename }),
+  };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -91,7 +103,7 @@ describe("download deadlines", () => {
     let settled = false;
     const pending = captureBrowserDownload({
       ...f,
-      target: { tabId: 7 },
+      handle: { tabId: 7, frameId: "", loaderId: "" },
       browserRelativeDir: "BrowserSkill/deadline",
       timeoutMs: 100,
       signal: abort.signal,
@@ -126,7 +138,7 @@ describe("download deadlines", () => {
     const trigger = vi.fn();
     const result = await captureBrowserDownload({
       ...f,
-      target: { tabId: 7 },
+      handle: { tabId: 7, frameId: "", loaderId: "" },
       browserRelativeDir: "BrowserSkill/deadline",
       timeoutMs: 100,
       signal: controller.signal,
@@ -153,7 +165,7 @@ describe("download deadlines", () => {
     let settled = false;
     const pending = captureBrowserDownload({
       ...f,
-      target: { tabId: 7 },
+      handle: { tabId: 7, frameId: "", loaderId: "" },
       browserRelativeDir: "BrowserSkill/deadline",
       timeoutMs: 100,
       trigger: async (mark) => {
@@ -190,7 +202,7 @@ describe("download deadlines", () => {
     let settled = false;
     const pending = captureBrowserDownload({
       ...f,
-      target: { tabId: 7 },
+      handle: { tabId: 7, frameId: "", loaderId: "" },
       browserRelativeDir: "BrowserSkill/deadline",
       timeoutMs: 100,
       trigger: async (mark) => {
@@ -216,7 +228,7 @@ describe("download deadlines", () => {
     let settled = false;
     const pending = captureBrowserDownload({
       ...f,
-      target: { tabId: 7 },
+      handle: { tabId: 7, frameId: "", loaderId: "" },
       browserRelativeDir: "BrowserSkill/deadline",
       timeoutMs: 100,
       trigger: async () => ({ code: "cancelled", message: "cancelled" }),
@@ -251,7 +263,15 @@ describe("download deadlines", () => {
     const input = deferred<object>();
     const inputs: string[] = [];
     f.cdp.send = (async (_tabId, method, params) => {
-      if (method === "Runtime.evaluate") return { result: { value: "absent" } };
+      if (method === "Runtime.evaluate")
+        return {
+          result: {
+            value:
+              (params as { expression?: string })?.expression === "document.visibilityState"
+                ? "visible"
+                : "absent",
+          },
+        };
       if (method === "Page.getLayoutMetrics")
         return { cssLayoutViewport: { clientWidth: 1280, clientHeight: 720 } };
       if (method === "DOM.getContentQuads") return { quads: [[0, 0, 20, 0, 20, 20, 0, 20]] };
@@ -310,5 +330,94 @@ describe("download deadlines", () => {
       input.resolve({});
       await pending;
     }
+  });
+});
+
+describe("human intervention and download ownership", () => {
+  it.each([
+    "complete",
+    "cancel",
+  ])("keeps only an already attributed receipt until %s", async (ending) => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const input = new AbortController();
+    const operation = new AbortController();
+    let settled = false;
+    const pending = captureBrowserDownload({
+      ...f,
+      handle: { tabId: 7, frameId: "", loaderId: "" },
+      browserRelativeDir: "BrowserSkill/deadline",
+      timeoutMs: 10_000,
+      signal: operation.signal,
+      inputSignal: input.signal,
+      trigger: async (mark) => {
+        mark();
+        f.offer();
+        return { tab_id: 7, x: 10, y: 10 };
+      },
+    }).then((result) => {
+      settled = true;
+      return result;
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    input.abort();
+    const human = {
+      ...f.item,
+      id: 88,
+      url: "https://example.test/human",
+      finalUrl: "https://example.test/human",
+      filename: "human.bin",
+    };
+    f.intent(human.url, human.filename);
+    const suggest = vi.fn();
+    f.onDeterminingFilename.emit(human, suggest);
+    expect(suggest).toHaveBeenCalledWith();
+    f.onCreated.emit({ ...human, state: "complete" });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(settled).toBe(false);
+    if (ending === "cancel") {
+      vi.mocked(f.downloads.search).mockResolvedValue([f.item]);
+      operation.abort();
+    } else
+      f.onCreated.emit({
+        ...f.item,
+        state: "complete",
+        fileSize: 4,
+        filename: "/downloads/BrowserSkill/deadline/report.csv",
+      });
+    await vi.advanceTimersByTimeAsync(100);
+    if (ending === "cancel") {
+      expect(await pending).toHaveProperty("code");
+      expect(f.downloads.cancel).toHaveBeenCalledWith(9);
+    } else expect(await pending).toHaveProperty("item.id", 9);
+    expect(f.downloads.cancel).not.toHaveBeenCalledWith(88);
+    expect(f.downloads.removeFile).not.toHaveBeenCalledWith(88);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not claim or cancel a later human download when input arrives before attribution", async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const input = new AbortController();
+    const pending = captureBrowserDownload({
+      ...f,
+      handle: { tabId: 7, frameId: "", loaderId: "" },
+      browserRelativeDir: "BrowserSkill/deadline",
+      timeoutMs: 10_000,
+      inputSignal: input.signal,
+      trigger: async (mark) => {
+        mark();
+        return { tab_id: 7, x: 10, y: 10 };
+      },
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    input.abort();
+    expect(await pending).toMatchObject({ data: { effect_state: "unknown" } });
+    f.offer();
+    f.onCreated.emit({ ...f.item, state: "complete" });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(f.downloads.cancel).not.toHaveBeenCalled();
+    expect(f.downloads.removeFile).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

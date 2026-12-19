@@ -1,13 +1,25 @@
 import { useTranslation } from "@browser-skill/i18n/react";
 import { Button, Input, Label } from "@browser-skill/ui";
+import { RiAlertLine } from "@remixicon/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_DAEMON_PORT, resolveDaemonWsUrl } from "@/transport/daemon-endpoint";
+import { DEFAULT_DAEMON_WS_URL } from "@/transport/generated/methods";
+import type { LocalAuthStatus } from "@/transport/local-auth";
+import { parseLocalPairing } from "@/transport/local-credentials";
 import { parseRemoteEndpoint, remoteAuthorizationStatus } from "@/transport/remote-endpoint";
 import {
   REMOTE_CONNECTION_MODE,
   REMOTE_CONNECTION_REVISION,
   readRemoteConnection,
+  readSavedRemoteConnection,
 } from "@/transport/remote-storage";
+import {
+  type LocalPairingInfo,
+  LocalPairingNotice,
+  LocalVerificationControls,
+  localPairingRequest,
+  readLocalPairingInfo,
+} from "./local-pairing";
 import { SettingInfo } from "./setting-info";
 import { useDaemonPort } from "./use-daemon-port";
 
@@ -26,34 +38,53 @@ async function writeBerryLocalMode(value: boolean): Promise<void> {
     // The flag only changes guidance text; connection state stays authoritative.
   }
 }
+
 type Connection = {
   url: string;
   expiresAt?: string;
   status: ReturnType<typeof remoteAuthorizationStatus>;
 };
 
+function parseLink(input: string) {
+  try {
+    const local = parseLocalPairing(input);
+    return { mode: "local" as const, local, url: local.endpoint };
+  } catch {
+    return { mode: "remote" as const, url: parseRemoteEndpoint(input).url };
+  }
+}
+
 export function ConnectionSettings({
   connectionEnabled,
   disconnected = false,
   connected = false,
+  localAuth,
+  instanceId = "",
 }: {
   connectionEnabled: boolean;
   disconnected?: boolean;
   /** BerryBrowser: the transport is currently connected (used to recognize an existing local setup). */
   connected?: boolean;
+  localAuth?: LocalAuthStatus | null;
+  instanceId?: string;
 }) {
   const { t } = useTranslation("extension");
   const port = useDaemonPort();
   const [connection, setConnection] = useState<Connection | null>(null);
+  const [savedRemote, setSavedRemote] = useState<Connection | null>(null);
+  const [local, setLocal] = useState<LocalPairingInfo | null>(null);
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState(false);
-  // Selecting a form does not change the persisted connection.
   const [selection, setSelection] = useState<Mode | null>(null);
   const [localOptIn, setLocalOptIn] = useState<boolean | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState<boolean | null>(null);
   const [draft, setDraft] = useState("");
+  const [newLink, setNewLink] = useState(false);
+  const [noticeOpen, setNoticeOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<"format" | "pairing" | "local" | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [restored, setRestored] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [rejection, setRejection] = useState<LocalAuthStatus | null>(null);
   const [success, setSuccess] = useState<"pairing" | "local" | "port" | null>(null);
   const saving = useRef(false);
   const mounted = useRef(false);
@@ -63,27 +94,27 @@ export function ConnectionSettings({
   const read = useCallback(async () => {
     const current = ++revision.current;
     clearTimeout(timer.current);
-    try {
-      const remote = await readRemoteConnection();
-      if (!mounted.current || current !== revision.current) return;
-      setConnection(
-        remote
-          ? {
-              url: remote.url,
-              expiresAt: remote.expiresAt,
-              status: remoteAuthorizationStatus(remote),
-            }
-          : null,
-      );
-      setStorageError(false);
-      setReady(true);
-      if (remote) timer.current = setTimeout(() => void read(), 30_000);
-    } catch {
-      if (!mounted.current || current !== revision.current) return;
-      setStorageError(true);
-      setReady(true);
-      timer.current = setTimeout(() => void read(), 30_000);
-    }
+    const [remote, saved, info] = await Promise.allSettled([
+      readRemoteConnection(),
+      readSavedRemoteConnection(),
+      readLocalPairingInfo(),
+    ]);
+    if (!mounted.current || current !== revision.current) return;
+    const publicConnection = (
+      endpoint: NonNullable<Awaited<ReturnType<typeof readRemoteConnection>>>,
+    ): Connection => ({
+      url: endpoint.url,
+      expiresAt: endpoint.expiresAt,
+      status: remoteAuthorizationStatus(endpoint),
+    });
+    setStorageError(remote.status === "rejected");
+    if (remote.status === "fulfilled")
+      setConnection(remote.value ? publicConnection(remote.value) : null);
+    if (saved.status === "fulfilled")
+      setSavedRemote(saved.value ? publicConnection(saved.value) : null);
+    if (info.status === "fulfilled") setLocal(info.value);
+    setReady(true);
+    timer.current = setTimeout(() => void read(), 30_000);
   }, []);
 
   useEffect(() => {
@@ -97,18 +128,15 @@ export function ConnectionSettings({
         void read();
       }
     };
-    if (typeof chrome === "undefined" || !chrome.storage?.local) {
-      return () => {
-        mounted.current = false;
-      };
+    if (typeof chrome !== "undefined" && chrome.storage?.local) {
+      chrome.storage.onChanged.addListener(changed);
+      void read();
     }
-    chrome.storage.onChanged.addListener(changed);
-    void read();
     return () => {
       mounted.current = false;
       revision.current += 1;
       clearTimeout(timer.current);
-      chrome.storage.onChanged.removeListener(changed);
+      if (typeof chrome !== "undefined") chrome.storage?.onChanged.removeListener(changed);
     };
   }, [read]);
 
@@ -137,11 +165,32 @@ export function ConnectionSettings({
     };
   }, []);
 
+  useEffect(() => {
+    if (localAuth?.state === "pairing_required") {
+      setSelection("local");
+      setNewLink(true);
+    }
+    if (mounted.current && localAuth?.state === "verified") void read();
+  }, [localAuth?.state, read]);
+
   const activeMode: Mode = connection || storageError ? "remote" : "local";
+  const paired = local?.devices.find(
+    (device) =>
+      device.daemonId === localAuth?.daemonId ||
+      Number(new URL(device.endpoint).port || "80") === port.savedPort,
+  );
+  const hasLocalSession = Boolean(localAuth || paired);
   // Without a remote grant the transport falls back to the local daemon. Unless the user opted
-  // into local mode, treat that as "not paired yet" and keep the pairing form in front.
+  // into local mode (or already has local pairing/auth state), treat that as "not paired yet"
+  // and keep the remote pairing form in front.
   const unpaired =
-    ready && !storageError && activeMode === "local" && localOptIn === false && !connected;
+    ready &&
+    !storageError &&
+    activeMode === "local" &&
+    localOptIn === false &&
+    !connected &&
+    !hasLocalSession;
+
   // Installs from before the flag existed: a live local connection means the user runs a daemon
   // on purpose, so record the choice instead of asking them to pair.
   useEffect(() => {
@@ -149,73 +198,29 @@ export function ConnectionSettings({
       void writeBerryLocalMode(true);
     }
   }, [ready, storageError, activeMode, connected, localOptIn]);
-  const baseMode: Mode = activeMode === "local" && localOptIn !== true ? "remote" : activeMode;
+
+  const baseMode: Mode =
+    activeMode === "local" && localOptIn !== true && !hasLocalSession ? "remote" : activeMode;
   const mode = selection ?? baseMode;
-  const switchingToLocal = mode === "local" && (activeMode !== "local" || localOptIn !== true);
-  const dirty = mode !== baseMode || (mode === "local" ? port.dirty : !!draft.trim());
-  let destination: string | null = null;
+  const switchingToLocal =
+    mode === "local" && (activeMode !== "local" || (localOptIn !== true && !hasLocalSession));
+  const skip = local?.policy.skip ?? localAuth?.reason === "skip";
+
+  let parsed: ReturnType<typeof parseLink> | null = null;
   try {
-    if (draft.trim()) destination = parseRemoteEndpoint(draft).url;
+    if (draft.trim()) parsed = parseLink(draft);
   } catch {
-    // Validate on submit; an incomplete draft must not replace the current address.
+    /* Validate when submitted. */
   }
 
-  async function save() {
-    if (!ready || saving.current) return;
-    setError(null);
-    setSuccess(null);
-    if (mode === "remote" && !destination) {
-      setError("format");
-      return;
-    }
-    saving.current = true;
-    setBusy(true);
-    try {
-      if (mode === "local") {
-        // Reuse the existing port writer. Failed validation or persistence must
-        // not discard a remote grant. Explicit local recovery also works when
-        // the port preference cannot be read; no unread port is overwritten.
-        if (port.loaded) {
-          if (!(await port.commit())) return;
-        } else if (!switchingToLocal) {
-          return;
-        }
-        if (switchingToLocal) {
-          const reply = await chrome.runtime.sendMessage({
-            kind: "bsk-remote-authorization",
-            pairing: null,
-          });
-          if (!reply || reply.error) throw new Error("Local selection failed");
-          await writeBerryLocalMode(true);
-          await read();
-        }
-      } else {
-        const reply = await chrome.runtime.sendMessage({
-          kind: "bsk-remote-authorization",
-          pairing: draft,
-        });
-        if (!reply || reply.error) throw new Error("Pairing failed");
-        if (localOptIn) await writeBerryLocalMode(false);
-        await read();
-      }
-      if (!mounted.current) return;
-      setDraft("");
-      setSelection(null);
-      setSuccess(mode === "remote" ? "pairing" : switchingToLocal ? "local" : "port");
-    } catch {
-      if (mounted.current) setError(mode === "remote" ? "pairing" : "local");
-    } finally {
-      saving.current = false;
-      if (mounted.current) setBusy(false);
-    }
-  }
-
-  function select(mode: Mode) {
-    setSelection(mode);
-    setError(null);
-    setSuccess(null);
-  }
-
+  const resumeRemote =
+    mode === "remote" &&
+    activeMode === "local" &&
+    !!savedRemote &&
+    !["expired", "rejected"].includes(savedRemote.status) &&
+    !draft.trim();
+  const dirty = mode !== baseMode || (mode === "local" ? port.dirty : false) || !!draft.trim();
+  const showInput = mode === "remote" || newLink || !paired;
   const statusKey =
     connection && !storageError
       ? (
@@ -229,9 +234,17 @@ export function ConnectionSettings({
           } as const
         )[connection.status]
       : null;
+
   const needsAttention =
-    storageError || error || (connection && !["active", "renewing"].includes(connection.status));
-  const localAddress = port.savedPort === null ? "—" : resolveDaemonWsUrl(port.savedPort);
+    storageError ||
+    error ||
+    rejection ||
+    statusKey ||
+    skip ||
+    ["pairing_required", "server_unverified", "daemon_too_old"].includes(localAuth?.state ?? "");
+
+  const localAddress =
+    port.savedPort === null ? "—" : resolveDaemonWsUrl(port.savedPort);
   const address = !ready
     ? t("popup.connectionLoading")
     : storageError
@@ -242,10 +255,124 @@ export function ConnectionSettings({
             mode: t(activeMode === "local" ? "popup.connectionLocal" : "popup.connectionRemote"),
             address: connection?.url ?? localAddress,
           });
+
   const saveDisabled =
     !ready ||
     busy ||
-    (mode === "remote" ? !draft.trim() : !switchingToLocal && (!port.loaded || !port.dirty));
+    (!draft.trim() &&
+      (mode === "remote" ? !resumeRemote : !switchingToLocal && (!port.loaded || !port.dirty)));
+
+  function select(nextMode: Mode) {
+    setSelection(nextMode);
+    setDraft("");
+    setConfirm(false);
+    setError(null);
+    setRejection(null);
+    setSuccess(null);
+  }
+
+  async function save(confirmed = false) {
+    if (!ready || saving.current) return;
+    setError(null);
+    setRejection(null);
+    setSuccess(null);
+    if ((draft.trim() && !parsed) || (mode === "remote" && !parsed && !resumeRemote)) {
+      setError("format");
+      return;
+    }
+    if (
+      parsed?.mode === "local" &&
+      local?.devices.some((d) => d.daemonId === parsed.local.daemonId) &&
+      !confirmed
+    ) {
+      setConfirm(true);
+      return;
+    }
+    saving.current = true;
+    setBusy(true);
+    try {
+      if (parsed?.mode === "local") {
+        await localPairingRequest({ action: "pair", link: draft });
+        if (localOptIn !== true) await writeBerryLocalMode(true);
+      } else if (mode === "remote") {
+        const reply = await chrome.runtime.sendMessage({
+          kind: "bsk-remote-authorization",
+          ...(resumeRemote ? { resume: true } : { pairing: draft }),
+        });
+        if (!reply || reply.error) throw new Error("pairing");
+        if (localOptIn) await writeBerryLocalMode(false);
+      } else {
+        if (port.loaded) {
+          if (!(await port.commit())) return;
+        } else if (!switchingToLocal) return;
+        if (switchingToLocal) {
+          const reply = await chrome.runtime.sendMessage({
+            kind: "bsk-remote-authorization",
+            pairing: null,
+          });
+          if (!reply || reply.error) throw new Error("local");
+          await writeBerryLocalMode(true);
+        }
+      }
+      await read();
+      if (!mounted.current) return;
+      setDraft("");
+      setSelection(null);
+      setConfirm(false);
+      setNewLink(false);
+      setSuccess(parsed || resumeRemote ? "pairing" : switchingToLocal ? "local" : "port");
+    } catch (cause) {
+      if (!mounted.current) return;
+      if (cause instanceof Error && ["already_paired", "replace_mismatch"].includes(cause.message))
+        setRejection({
+          state: cause.message as "already_paired" | "replace_mismatch",
+          browserId: (cause as Error & { browserId?: string }).browserId,
+        });
+      else setError(parsed?.mode === "local" ? "pairing" : mode === "remote" ? "pairing" : "local");
+      setConfirm(false);
+    } finally {
+      saving.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  async function changeSkip(value: boolean) {
+    await localPairingRequest({ action: "skip", value });
+    await read();
+    setRestored(!value);
+  }
+
+  async function retry() {
+    try {
+      await localPairingRequest({ action: "retry" });
+    } catch {
+      setError("local");
+    }
+  }
+
+  function edit(value: string) {
+    setDraft(value);
+    setError(null);
+    setRejection(null);
+    setSuccess(null);
+    setConfirm(false);
+    try {
+      setSelection(parseLink(value).mode);
+    } catch {
+      /* Keep current mode while typing. */
+    }
+  }
+
+  const notice =
+    rejection ??
+    (activeMode === "local" && !unpaired
+      ? skip
+        ? { state: "unverified_local" as const, reason: "skip" as const }
+        : localAuth
+      : null);
+  // The optional-pairing advice stays behind its icon. Skipped verification and every
+  // state that blocks the connection are always shown.
+  const advisory = notice?.state === "unverified_local" && notice.reason !== "skip";
 
   return (
     <>
@@ -263,11 +390,8 @@ export function ConnectionSettings({
           {t("popup.berryPairHint")}
         </p>
       )}
-      {!unpaired && disconnected && !storageError && !statusKey && (
-        <p
-          className="mt-2 text-xs leading-snug text-muted-foreground"
-          data-slot="popup-daemon-unreachable"
-        >
+      {!unpaired && disconnected && !notice && !storageError && !statusKey && (
+        <p className="mt-2 text-xs leading-snug text-muted-foreground" data-slot="popup-daemon-unreachable">
           {t(activeMode === "remote" ? "popup.remoteUnreachable" : "popup.daemonUnreachable")}
         </p>
       )}
@@ -281,27 +405,59 @@ export function ConnectionSettings({
           {t("popup.remoteStorageError")}
         </p>
       )}
-      <details
+      <section
         className="mt-3 border-t border-border/70 pt-2.5"
         data-slot="popup-connection-settings"
-        open={settingsOpen ?? true}
-        onToggle={(event) => setSettingsOpen(event.currentTarget.open)}
       >
-        <summary className="cursor-pointer text-xs text-muted-foreground">
+        <div className="flex items-center text-xs text-muted-foreground">
           <span>{t("popup.connectionSettings")}</span>
           {ready && !storageError && !unpaired && (
             <span className="ml-2">
               · {t(activeMode === "local" ? "popup.connectionLocal" : "popup.connectionRemote")}
+              {paired && activeMode === "local" ? ` · ${t("popup.localAuth.paired")}` : ""}
             </span>
           )}
-          {needsAttention && (
-            <span className="ml-2 text-xs text-destructive">{t("popup.remoteNeedsAttention")}</span>
+          {advisory && (
+            <button
+              type="button"
+              aria-expanded={noticeOpen}
+              aria-label={t("popup.localAuth.unpaired")}
+              title={t("popup.localAuth.unpaired")}
+              data-slot="local-pairing-toggle"
+              onClick={() => setNoticeOpen((value) => !value)}
+              className="ml-1.5 flex size-5 items-center justify-center rounded-sm text-amber-600 focus-visible:outline-2 focus-visible:outline-ring dark:text-amber-400"
+            >
+              <RiAlertLine className="size-4" aria-hidden />
+            </button>
           )}
-        </summary>
+          {needsAttention && (
+            <span className="ml-2 text-destructive">{t("popup.remoteNeedsAttention")}</span>
+          )}
+        </div>
+        {(!advisory || noticeOpen) && (
+          <LocalPairingNotice
+            status={notice}
+            instanceId={instanceId}
+            onPair={() => {
+              setSelection("local");
+              setNewLink(true);
+              document.getElementById("remote-pairing")?.focus();
+            }}
+            onRetry={() => void retry()}
+            onRestore={() => void changeSkip(false).catch(() => setError("local"))}
+          />
+        )}
+        {restored && (
+          <p role="status" className="mt-2 text-xs text-muted-foreground">
+            {t("popup.localAuth.restoreHint")}
+          </p>
+        )}
         <div className="mt-3 space-y-3">
-          {connection?.expiresAt && !storageError && (
+          {(connection ?? (mode === "remote" ? savedRemote : null))?.expiresAt && !storageError && (
             <p className="text-xs text-muted-foreground">
-              {t("popup.remoteExpires", { date: new Date(connection.expiresAt).toLocaleString() })}
+              {t("popup.remoteExpires", {
+                date: new Date((connection ?? savedRemote)!.expiresAt!).toLocaleString(),
+              })}
             </p>
           )}
           {mode === "local" && (
@@ -325,13 +481,34 @@ export function ConnectionSettings({
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              if (!saveDisabled) void save();
+              if (!saveDisabled && !confirm) void save();
             }}
             className="space-y-2"
             aria-busy={busy}
           >
-            {mode === "local" ? (
+            {mode === "local" && (
               <>
+                {paired && (
+                  <div data-slot="local-paired-info" className="rounded-lg bg-muted/50 p-2 text-xs">
+                    <p>
+                      {t("popup.localAuth.pairedInfo", {
+                        daemon: paired.daemonId.slice(0, 8),
+                        device: paired.deviceId.slice(0, 8),
+                      })}
+                    </p>
+                    {!newLink && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="mt-2 h-7 px-2.5 text-xs"
+                        onClick={() => setNewLink(true)}
+                      >
+                        {t("popup.localAuth.newLink")}
+                      </Button>
+                    )}
+                  </div>
+                )}
                 <div className="relative flex items-center gap-1">
                   <Label htmlFor="bh-daemon-port" className="shrink-0">
                     {t("popup.daemonPortLabel")}
@@ -344,7 +521,6 @@ export function ConnectionSettings({
                   </SettingInfo>
                   <Input
                     id="bh-daemon-port"
-                    type="text"
                     inputMode="numeric"
                     value={port.draft}
                     placeholder={String(DEFAULT_DAEMON_PORT)}
@@ -381,74 +557,124 @@ export function ConnectionSettings({
                   </p>
                 )}
               </>
-            ) : (
+            )}
+            {showInput && (
               <>
                 <div className="relative flex items-center gap-1">
                   <Label htmlFor="remote-pairing">{t("popup.remotePairing")}</Label>
-                  <SettingInfo label={t("popup.remotePermissionsInfo")}>
-                    {t("popup.remotePermissionsHint")}
-                  </SettingInfo>
+                  {mode === "remote" ? (
+                    <SettingInfo label={t("popup.remotePermissionsInfo")}>
+                      {t("popup.remotePermissionsHint")}
+                    </SettingInfo>
+                  ) : (
+                    <SettingInfo
+                      label={t("popup.localAuth.pairInfoLabel")}
+                      data-slot="popup-pairing-info"
+                    >
+                      <span className="whitespace-pre-line">{t("popup.localAuth.pairHint")}</span>
+                    </SettingInfo>
+                  )}
                 </div>
                 <Input
                   id="remote-pairing"
                   type="password"
                   autoComplete="off"
-                  placeholder="wss://…/extension#…"
+                  spellCheck={false}
+                  placeholder={
+                    mode === "local" ? `${DEFAULT_DAEMON_WS_URL}/#…` : "wss://…/extension#…"
+                  }
                   value={draft}
                   disabled={!ready || busy}
                   aria-invalid={error === "format" || undefined}
-                  onChange={(event) => {
-                    setDraft(event.target.value);
-                    setError(null);
-                    setSuccess(null);
-                  }}
+                  onChange={(event) => edit(event.target.value)}
                 />
-                <p className="text-xs text-muted-foreground">{t("popup.remoteHint")}</p>
-                {destination && (
+                {mode === "remote" && (
+                  <p className="text-xs text-muted-foreground">{t("popup.remoteHint")}</p>
+                )}
+                {parsed && (
                   <p
                     className="break-all text-xs text-muted-foreground"
                     data-slot="popup-pending-connection"
                   >
-                    {t("popup.connectionDestination", { address: destination })}
+                    {t("popup.connectionDestination", { address: parsed.url })}
                   </p>
                 )}
               </>
             )}
-            <p className="text-xs text-muted-foreground">
-              {t(switchingToLocal ? "popup.connectionLocalWarning" : "popup.connectionSaveWarning")}
-            </p>
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button type="submit" size="sm" disabled={saveDisabled}>
+            {mode === "remote" && activeMode === "local" && savedRemote?.status === "expired" && (
+              <p className="text-xs text-muted-foreground">{t("popup.remoteExpired")}</p>
+            )}
+            {!saveDisabled && !port.invalid && (
+              <p className="text-xs text-muted-foreground" data-slot="popup-save-warning">
                 {t(
-                  busy
-                    ? mode === "remote"
-                      ? "popup.remoteSaving"
-                      : "popup.daemonPortSaving"
-                    : mode === "remote"
-                      ? "popup.remoteSave"
-                      : switchingToLocal
-                        ? "popup.remoteLocal"
-                        : "popup.daemonPortSave",
+                  switchingToLocal
+                    ? "popup.connectionLocalWarning"
+                    : mode === "local" && showInput && !port.dirty
+                      ? "popup.localAuth.pairPreserves"
+                      : "popup.connectionSaveWarning",
                 )}
-              </Button>
-              {dirty && (
+              </p>
+            )}
+            {confirm && (
+              <div
+                role="alertdialog"
+                aria-label={t("popup.localAuth.replaceTitle")}
+                className="space-y-2 rounded-lg border border-amber-400/40 p-2 text-xs"
+              >
+                <p>{t("popup.localAuth.replaceConfirm")}</p>
+                <Button type="button" size="sm" disabled={busy} onClick={() => void save(true)}>
+                  {t("popup.localAuth.confirmReplace")}
+                </Button>
                 <Button
                   type="button"
-                  variant="ghost"
                   size="sm"
+                  variant="ghost"
                   disabled={busy}
-                  onClick={() => {
-                    setSelection(null);
-                    setDraft("");
-                    if (port.savedPort !== null) port.setDraft(String(port.savedPort));
-                    setError(null);
-                    setSuccess(null);
-                  }}
+                  onClick={() => setConfirm(false)}
                 >
                   {t("popup.connectionCancel")}
                 </Button>
-              )}
-            </div>
+              </div>
+            )}
+            {!confirm && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button type="submit" size="sm" disabled={saveDisabled}>
+                  {t(
+                    busy
+                      ? draft.trim()
+                        ? "popup.remoteSaving"
+                        : "popup.daemonPortSaving"
+                      : resumeRemote
+                        ? "popup.localAuth.resumeRemote"
+                        : draft.trim() ||
+                            mode === "remote" ||
+                            (showInput && !switchingToLocal && !port.dirty)
+                          ? "popup.remoteSave"
+                          : switchingToLocal
+                            ? "popup.remoteLocal"
+                            : "popup.daemonPortSave",
+                  )}
+                </Button>
+                {dirty && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => {
+                      setSelection(null);
+                      setDraft("");
+                      setConfirm(false);
+                      if (port.savedPort !== null) port.setDraft(String(port.savedPort));
+                      setError(null);
+                      setSuccess(null);
+                    }}
+                  >
+                    {t("popup.connectionCancel")}
+                  </Button>
+                )}
+              </div>
+            )}
             {error && (
               <p role="alert" className="text-xs text-destructive">
                 {t(
@@ -497,8 +723,15 @@ export function ConnectionSettings({
               </Button>
             </details>
           )}
+          {mode === "local" && (
+            <LocalVerificationControls
+              skip={skip}
+              disabled={!local || busy}
+              onChange={changeSkip}
+            />
+          )}
         </div>
-      </details>
+      </section>
     </>
   );
 }
