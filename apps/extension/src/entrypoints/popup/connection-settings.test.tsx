@@ -125,15 +125,19 @@ function submit() {
   fireEvent.submit(document.querySelector("form")!);
 }
 
-// BerryBrowser: settings stay open without a disclosure, the address sits above them, and the
-// header names the mode only once there is a connection to name.
-it("shows the mode in the header and keeps the address above the open settings", async () => {
+// BerryBrowser: settings stay open without a disclosure; once paired, the raw WebSocket address
+// is tucked inside a collapsed disclosure at the bottom of settings instead of cluttering the top.
+it("shows the mode in the header and keeps the configured address collapsed inside settings", async () => {
   const { container } = render(<ConnectionSettings connectionEnabled connected />);
   const settings = container.querySelector('[data-slot="popup-connection-settings"]')!;
   expect(settings.tagName).toBe("SECTION");
   await waitFor(() => expect(settings.firstElementChild?.textContent).toContain("本机"));
   expect(settings.firstElementChild?.textContent).not.toContain("ws://");
-  expect(settings.querySelector('[data-slot="popup-current-connection"]')).toBeNull();
+  const details = settings.querySelector<HTMLDetailsElement>(
+    '[data-slot="popup-current-connection-details"]',
+  )!;
+  expect(details).not.toBeNull();
+  expect(details.open).toBe(false);
   expect(currentConnection()).toBe(`本机 · ${DEFAULT_DAEMON_WS_URL}`);
 });
 

@@ -374,14 +374,18 @@ export function ConnectionSettings({
   // state that blocks the connection are always shown.
   const advisory = notice?.state === "unverified_local" && notice.reason !== "skip";
 
+  const showTopStatus = !ready || storageError || unpaired;
+
   return (
     <>
-      <p
-        className="mt-2 break-all text-xs text-muted-foreground"
-        data-slot="popup-current-connection"
-      >
-        {address}
-      </p>
+      {showTopStatus && (
+        <p
+          className="mt-2 break-all text-xs text-muted-foreground"
+          data-slot="popup-current-connection"
+        >
+          {address}
+        </p>
+      )}
       {unpaired && (
         <p
           className="mt-2 text-xs leading-snug text-muted-foreground"
@@ -721,6 +725,22 @@ export function ConnectionSettings({
               >
                 {t("popup.localAdvancedSwitch")}
               </Button>
+            </details>
+          )}
+          {!showTopStatus && (
+            <details
+              className="rounded-lg border border-border/70 px-3 py-2"
+              data-slot="popup-current-connection-details"
+            >
+              <summary className="cursor-pointer text-xs text-muted-foreground">
+                {t("popup.connectionAddressToggle")}
+              </summary>
+              <p
+                className="mt-2 break-all text-xs text-muted-foreground"
+                data-slot="popup-current-connection"
+              >
+                {address}
+              </p>
             </details>
           )}
           {mode === "local" && (
