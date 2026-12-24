@@ -24,9 +24,11 @@ try {
 } catch {
   /* Source archives need not contain Git metadata. */
 }
-// OneBerryWiki: BerryBrowser release suffix, shown as the manifest version_name. The numeric
-// `version` stays equal to upstream so the daemon/gateway compatibility checks are unchanged.
-const BERRY_RELEASE = "berry.4";
+// OneBerryWiki: BerryBrowser release suffix, shown as the manifest version_name and reported in
+// system.handshake (`__BSK_EXT_VERSION__`) as a SemVer pre-release (`0.6.0-berry.5`) so OneBerryWiki
+// displays the full release version and detects patch updates. Manifest `version` stays numeric.
+const BERRY_RELEASE = "berry.5";
+const FULL_EXTENSION_VERSION = `${EXTENSION_VERSION}-${BERRY_RELEASE}`;
 const LOGO_PATH = resolve(here, "assets/logo.png");
 
 const resolvePackageSource = (pkg: string) => resolve(here, `../../packages/${pkg}/src/index.ts`);
@@ -48,7 +50,7 @@ export default defineConfig({
   },
   manifest: {
     name: "BerryBrowser",
-    version_name: `${EXTENSION_VERSION}-${BERRY_RELEASE}`,
+    version_name: FULL_EXTENSION_VERSION,
     description:
       "OneBerryWiki browser connector: let AI agents use your logged-in browser in a separate Agent Window. Based on BrowserSkill.",
     // Flat debugger sessions are required to address out-of-process iframes.
@@ -117,7 +119,7 @@ export default defineConfig({
     ],
     define: {
       __BSK_EXT_BUILD__: JSON.stringify(EXTENSION_BUILD),
-      __BSK_EXT_VERSION__: JSON.stringify(EXTENSION_VERSION),
+      __BSK_EXT_VERSION__: JSON.stringify(FULL_EXTENSION_VERSION),
       __BSK_DAEMON_WS_URL__: JSON.stringify(process.env.BSK_DAEMON_WS_URL ?? DEFAULT_DAEMON_WS_URL),
     },
     resolve: {

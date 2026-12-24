@@ -54,7 +54,7 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" "${{ steps.pkg.outputs.name }}" LICENSE \
             --title "BerryBrowser ${GITHUB_REF_NAME#v}" \
-            --notes "BerryBrowser extension for OneBerryWiki, based on Tencent BrowserSkill. Install: unzip, open chrome://extensions, enable Developer mode, click Load unpacked and choose the unzipped folder."
+            --notes "BerryBrowser extension for OneBerryWiki, based on Tencent BrowserSkill. Install: open chrome://extensions (edge://extensions in Edge), enable Developer mode, and drag the ZIP directly onto the page (or unzip and click Load unpacked)."
 
       - uses: actions/upload-artifact@v4
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
