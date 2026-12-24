@@ -25,10 +25,18 @@ try {
   /* Source archives need not contain Git metadata. */
 }
 // OneBerryWiki: BerryBrowser release suffix, shown as the manifest version_name and reported in
-// system.handshake (`__BSK_EXT_VERSION__`) as a SemVer pre-release (`0.6.0-berry.5`) so OneBerryWiki
-// displays the full release version and detects patch updates. Manifest `version` stays numeric.
-const BERRY_RELEASE = "berry.5";
+// system.handshake (`__BSK_EXT_VERSION__`) as a SemVer pre-release (`0.6.0-berry.6`) so OneBerryWiki
+// displays the full release version and detects patch updates. Manifest `version` uses a 4th numeric
+// segment (`0.6.0.6`) and a fixed public `key` so dragging a new ZIP onto chrome://extensions always
+// updates the same extension ID in place without creating duplicates or losing pairing credentials.
+const BERRY_RELEASE = "berry.6";
+const BERRY_REVISION = Number(BERRY_RELEASE.split(".")[1] ?? "0") || 0;
+const MANIFEST_VERSION = BERRY_REVISION > 0 ? `${EXTENSION_VERSION}.${BERRY_REVISION}` : EXTENSION_VERSION;
 const FULL_EXTENSION_VERSION = `${EXTENSION_VERSION}-${BERRY_RELEASE}`;
+// Public RSA-2048 SubjectPublicKeyInfo (DER base64); pins the Chrome extension ID to
+// `pbchhdaecjeaneahkbbfafbjgjbpoedn` across unpacked loads and drag-and-drop ZIP installs.
+const BERRY_MANIFEST_PUBLIC_KEY =
+  "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuYn9dMv5h7AiQYgOQqaoF4IUXD14sNZU4Rc7M01y0h639AHoDbSHY2pu52bto9BHu5upvU4DZvYNG4dR4r8FOcDjpKNDqDaNPMbNv6ot85/z0XfwT1EmVVGiTOJzRgk0ieeyRTxeXhBs7yE7F1bz73d+X44Ue4e5OEIMWpiXXlhfvGZIJtG17UFnFOKQ+FrbWVIjHU+HTNoaHDFE1GCywWFh36v3HNAvigISqWSMsMwD3Sln5W+ro3Hquq1lBJa0qxVg4FhaP0VXD6N9gfl3jzFEi0uDhIw6oYRZ/nYr/7bl1hCI6OeBPyWOxbVgj+RTTJvZyrt8EPaXDwsuqPoe8wIDAQAB";
 const LOGO_PATH = resolve(here, "assets/logo.png");
 
 const resolvePackageSource = (pkg: string) => resolve(here, `../../packages/${pkg}/src/index.ts`);
@@ -50,7 +58,9 @@ export default defineConfig({
   },
   manifest: {
     name: "BerryBrowser",
+    version: MANIFEST_VERSION,
     version_name: FULL_EXTENSION_VERSION,
+    key: BERRY_MANIFEST_PUBLIC_KEY,
     description:
       "OneBerryWiki browser connector: let AI agents use your logged-in browser in a separate Agent Window. Based on BrowserSkill.",
     // Flat debugger sessions are required to address out-of-process iframes.

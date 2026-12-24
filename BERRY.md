@@ -38,10 +38,12 @@ BerryBrowser is the browser extension used by [OneBerryWiki](https://github.com/
 
 - `main` tracks upstream `Tencent/BrowserSkill` and carries no local changes.
 - `berry` (default) = an upstream release + the changes above.
-- Versions are `<upstream version>-berry.<N>`, e.g. `0.6.0-berry.5`. The manifest `version` stays
-  numeric (`0.6.0`); `version_name` and the handshake `version` (`__BSK_EXT_VERSION__`, a valid
-  SemVer pre-release) carry the suffix (`BERRY_RELEASE` in `apps/extension/wxt.config.ts`) so
-  OneBerryWiki can display the exact release and detect patch updates.
+- Versions are `<upstream version>-berry.<N>`, e.g. `0.6.0-berry.6`. The manifest `version` uses a
+  4th numeric segment (`0.6.0.6`), `version_name` and the handshake `version` (`__BSK_EXT_VERSION__`,
+  a valid SemVer pre-release) carry the suffix (`BERRY_RELEASE` in `apps/extension/wxt.config.ts`),
+  and `manifest.key` pins a fixed RSA-2048 public key (`pbchhdaecjeaneahkbbfafbjgjbpoedn`) so
+  dragging a new ZIP onto `chrome://extensions` updates the same extension in place without
+  creating duplicate copies or losing saved pairing credentials.
 
 ## Updating from upstream
 
