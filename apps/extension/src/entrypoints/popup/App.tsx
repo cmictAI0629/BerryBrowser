@@ -4,6 +4,7 @@ import { RiArrowLeftLine, RiArrowRightSLine, RiCheckLine, RiFileCopyLine } from 
 import { type ChangeEvent, useEffect, useState } from "react";
 import { AuditPanel } from "@/components/audit-panel";
 import { PROTOCOL_VERSION } from "@/transport/handshake";
+import { REMOTE_CONNECTION_MODE } from "@/transport/remote-storage";
 import functionIconUrl from "../../../assets/function.svg";
 import { BrowserProfile } from "./browser-profile";
 import { ConnectionSettings } from "./connection-settings";
@@ -38,6 +39,7 @@ export function App() {
   const { t } = useTranslation("extension");
   const { snapshot, statusState, setLabel, setConnectionEnabled } = useConnectionState();
   const [controlHintsHidden, setControlHintsHidden] = useControlHintsHidden();
+  const [isRemoteMode, setIsRemoteMode] = useState(false);
   const [view, setView] = useState<PopupView>("main");
   const [copiedInstanceId, setCopiedInstanceId] = useState(false);
   const [purposeDraft, setPurposeDraft] = useState("");
@@ -56,6 +58,36 @@ export function App() {
     const onChange = (event: MediaQueryListEvent) => applyTheme(event.matches);
     query.addEventListener("change", onChange);
     return () => query.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    if (typeof chrome === "undefined" || !chrome.storage?.local?.get) return;
+    let active = true;
+    const loadMode = () => {
+      try {
+        void Promise.resolve(chrome.storage.local.get(REMOTE_CONNECTION_MODE))
+          .then((values) => {
+            if (!active || !values) return;
+            setIsRemoteMode(values[REMOTE_CONNECTION_MODE] === "remote");
+          })
+          .catch(() => {});
+      } catch {
+        // Leave default local mode when storage mock throws or is unavailable.
+      }
+    };
+    loadMode();
+    const onChanged = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      area: string,
+    ) => {
+      if (area !== "local" || !(REMOTE_CONNECTION_MODE in changes)) return;
+      setIsRemoteMode(changes[REMOTE_CONNECTION_MODE]?.newValue === "remote");
+    };
+    chrome.storage.onChanged?.addListener(onChanged);
+    return () => {
+      active = false;
+      chrome.storage.onChanged?.removeListener(onChanged);
+    };
   }, []);
 
   useEffect(() => {
@@ -188,7 +220,13 @@ export function App() {
         )}
       </header>
 
-      {daemonUpgrade && <DaemonUpgradeNotice upgrade={daemonUpgrade} error={snapshot.lastError} />}
+      {daemonUpgrade && (
+        <DaemonUpgradeNotice
+          upgrade={daemonUpgrade}
+          error={snapshot.lastError}
+          isRemote={isRemoteMode}
+        />
+      )}
 
       {view === "video" && <VideoPanel />}
 

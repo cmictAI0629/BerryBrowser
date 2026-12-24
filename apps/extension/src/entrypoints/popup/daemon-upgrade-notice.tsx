@@ -7,9 +7,11 @@ import type { SnapshotInfo } from "@/lib/connection-controller";
 export function DaemonUpgradeNotice({
   upgrade,
   error,
+  isRemote = false,
 }: {
   upgrade: NonNullable<SnapshotInfo["daemonUpgradeRequired"]>;
   error: string | null;
+  isRemote?: boolean;
 }) {
   const { t } = useTranslation("extension");
   const [feedback, setFeedback] = useState<"copied" | "failed" | null>(null);
@@ -52,44 +54,54 @@ export function DaemonUpgradeNotice({
           className="text-sm font-semibold leading-snug"
           data-slot="popup-daemon-upgrade-title"
         >
-          {t("popup.daemonUpgrade.title")}
+          {t(isRemote ? "popup.daemonUpgrade.remoteTitle" : "popup.daemonUpgrade.title")}
         </h2>
       </div>
-      <p className="text-xs leading-snug">{t("popup.daemonUpgrade.description")}</p>
+      <p className="text-xs leading-snug">
+        {t(isRemote ? "popup.daemonUpgrade.remoteDescription" : "popup.daemonUpgrade.description")}
+      </p>
       {upgrade.daemonVersion && (
         <p className="text-[11px] leading-snug text-muted-foreground">
-          {t("popup.daemonUpgrade.version", { version: upgrade.daemonVersion })}
+          {t(isRemote ? "popup.daemonUpgrade.remoteVersion" : "popup.daemonUpgrade.version", {
+            version: upgrade.daemonVersion,
+          })}
         </p>
       )}
-      <p className="text-xs leading-snug">{t("popup.daemonUpgrade.runCommand")}</p>
-      <div className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-background/80 py-1 pl-2.5 pr-1">
-        <code className="shrink-0 font-mono text-xs">bsk update</code>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          className="h-auto min-h-7 whitespace-normal px-2 py-1 text-xs"
-          onClick={() => void copy()}
-          data-slot="popup-daemon-upgrade-copy"
-        >
-          {feedback === "copied" ? (
-            <RiCheckLine className="size-3.5 shrink-0" aria-hidden />
-          ) : (
-            <RiFileCopyLine className="size-3.5 shrink-0" aria-hidden />
+      {isRemote ? (
+        <p className="text-xs leading-snug">{t("popup.daemonUpgrade.remoteGuidance")}</p>
+      ) : (
+        <>
+          <p className="text-xs leading-snug">{t("popup.daemonUpgrade.runCommand")}</p>
+          <div className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-background/80 py-1 pl-2.5 pr-1">
+            <code className="shrink-0 font-mono text-xs">bsk update</code>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="h-auto min-h-7 whitespace-normal px-2 py-1 text-xs"
+              onClick={() => void copy()}
+              data-slot="popup-daemon-upgrade-copy"
+            >
+              {feedback === "copied" ? (
+                <RiCheckLine className="size-3.5 shrink-0" aria-hidden />
+              ) : (
+                <RiFileCopyLine className="size-3.5 shrink-0" aria-hidden />
+              )}
+              <span aria-live="polite">
+                {t(feedback === "copied" ? "popup.copied" : "popup.daemonUpgrade.copyButton")}
+              </span>
+            </Button>
+          </div>
+          {feedback === "failed" && (
+            <p role="status" className="text-[11px] leading-snug text-destructive">
+              {t("popup.daemonUpgrade.copyFailed")}
+            </p>
           )}
-          <span aria-live="polite">
-            {t(feedback === "copied" ? "popup.copied" : "popup.daemonUpgrade.copyButton")}
-          </span>
-        </Button>
-      </div>
-      {feedback === "failed" && (
-        <p role="status" className="text-[11px] leading-snug text-destructive">
-          {t("popup.daemonUpgrade.copyFailed")}
-        </p>
+          <p className="text-[11px] leading-snug text-muted-foreground">
+            {t("popup.daemonUpgrade.restart")}
+          </p>
+        </>
       )}
-      <p className="text-[11px] leading-snug text-muted-foreground">
-        {t("popup.daemonUpgrade.restart")}
-      </p>
       <details
         className="text-[11px] leading-snug text-muted-foreground"
         data-slot="popup-daemon-upgrade-details"

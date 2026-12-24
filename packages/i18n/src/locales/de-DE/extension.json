@@ -174,7 +174,14 @@
       "version": "Aktuell ausgeführt: bsk {{version}}",
       "notificationMessage": "Browseraufgaben sind nicht verfügbar. Aktualisieren Sie bsk auf dem Computer, auf dem der Browserdienst läuft, und stellen Sie sicher, dass auch der laufende Dienst aktualisiert wurde.",
       "toolbarTitle": "BerryBrowser: bsk-Browserdienst aktualisieren",
-      "notificationButton": "Update-Anleitung anzeigen"
+      "notificationButton": "Update-Anleitung anzeigen",
+      "remoteTitle": "Server-Connector-Version ist veraltet",
+      "remoteDescription": "Der Browser-Connector des verbundenen OneBerryWiki-Servers ist veraltet. Browseraufgaben können erst ausgeführt werden, wenn die Versionen zusammenpassen.",
+      "remoteVersion": "Serverversion: {{version}}",
+      "remoteGuidance": "Bitten Sie einen Administrator, den Server zu aktualisieren, oder laden Sie unter Toolbox -> Connectors die passende Erweiterung für den Server herunter.",
+      "remoteNotificationMessage": "Der Browser-Connector des verbundenen OneBerryWiki-Servers ist veraltet. Bitte den Server aktualisieren oder die passende Erweiterung installieren.",
+      "remoteToolbarTitle": "BerryBrowser: Server-Connector-Version ist veraltet",
+      "remoteNotificationButton": "Details anzeigen"
     },
     "localAuth": {
       "required": "Kopplung erforderlich",

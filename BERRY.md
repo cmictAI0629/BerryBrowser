@@ -27,6 +27,10 @@ BerryBrowser is the browser extension used by [OneBerryWiki](https://github.com/
   shows OneBerryWiki pairing guidance; once paired, the raw WebSocket endpoint address moves into a
   collapsed "current connection address" disclosure at the bottom of connection settings so it does
   not clutter the top of the popup or expose server IPs during demos.
+- Remote daemon upgrade notice: when `bsk_connection_mode` is `"remote"`, the popup upgrade alert,
+  toolbar tooltip, and background notification show OneBerryWiki-specific guidance (asking an admin
+  to upgrade the server or download the server-matched extension from Toolbox -> Connectors) without
+  exposing `bsk` or the local `bsk update` command.
 - Locale merges: berry only renames BrowserSkill → BerryBrowser in upstream strings; when both sides
   change a string, take upstream's text and re-apply the rename.
 

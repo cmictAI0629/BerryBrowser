@@ -174,7 +174,14 @@
       "version": "当前运行：bsk {{version}}",
       "notificationMessage": "浏览器任务暂不可用。请在运行 bsk 浏览器服务的电脑上升级 bsk，并确认正在运行的服务也已更新。",
       "toolbarTitle": "BerryBrowser：需要升级 bsk 浏览器服务",
-      "notificationButton": "查看升级步骤"
+      "notificationButton": "查看升级步骤",
+      "remoteTitle": "服务端连接组件版本过旧",
+      "remoteDescription": "当前连接的 OneBerryWiki 服务端浏览器连接组件版本过旧，浏览器任务暂时无法执行。",
+      "remoteVersion": "当前服务端版本：{{version}}",
+      "remoteGuidance": "请联系管理员升级服务端，或在工作台「能力与工具 → 连接器」页面点击「下载服务器配套版本」重新安装配套扩展。",
+      "remoteNotificationMessage": "当前连接的 OneBerryWiki 服务端浏览器连接组件版本过旧。请联系管理员升级服务端，或在连接器页面下载服务器配套版本扩展。",
+      "remoteToolbarTitle": "BerryBrowser：服务端连接组件版本过旧",
+      "remoteNotificationButton": "查看详情"
     },
     "localAuth": {
       "required": "需要配对",

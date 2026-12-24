@@ -174,7 +174,14 @@
       "version": "目前執行：bsk {{version}}",
       "notificationMessage": "暫時無法執行瀏覽器任務。請在執行 bsk 瀏覽器服務的電腦上升級 bsk，並確認正在執行的服務也已更新。",
       "toolbarTitle": "BerryBrowser：需要升級 bsk 瀏覽器服務",
-      "notificationButton": "查看升級步驟"
+      "notificationButton": "查看升級步驟",
+      "remoteTitle": "伺服器連線元件版本過舊",
+      "remoteDescription": "目前連線的 OneBerryWiki 伺服器瀏覽器連線元件版本過舊，瀏覽器任務暫時無法執行。",
+      "remoteVersion": "目前伺服器版本：{{version}}",
+      "remoteGuidance": "請聯繫管理員升級伺服器，或在工作台「能力与工具 → 連接器」頁面點擊「下載伺服器配套版本」重新安裝配套擴充功能。",
+      "remoteNotificationMessage": "目前連線的 OneBerryWiki 伺服器瀏覽器連線元件版本過舊。請聯繫管理員升級伺服器，或在連接器頁面下載伺服器配套版本擴充功能。",
+      "remoteToolbarTitle": "BerryBrowser：伺服器連線元件版本過舊",
+      "remoteNotificationButton": "查看詳情"
     },
     "localAuth": {
       "required": "需要配對",

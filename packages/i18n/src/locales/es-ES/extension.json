@@ -174,7 +174,14 @@
       "version": "En ejecución: bsk {{version}}",
       "notificationMessage": "Las tareas del navegador no están disponibles. Actualiza bsk en el equipo que ejecuta el servicio de navegador y comprueba que el servicio en ejecución también esté actualizado.",
       "toolbarTitle": "BerryBrowser: actualiza el servicio de navegador bsk",
-      "notificationButton": "Ver cómo actualizar"
+      "notificationButton": "Ver cómo actualizar",
+      "remoteTitle": "La versión del conector del servidor es antigua",
+      "remoteDescription": "El conector de navegador del servidor OneBerryWiki conectado es demasiado antiguo. Las tareas del navegador no se pueden ejecutar hasta que las versiones coincidan.",
+      "remoteVersion": "Versión del servidor: {{version}}",
+      "remoteGuidance": "Pide a un administrador que actualice el servidor o descarga la extensión compatible desde Toolbox -> Connectors.",
+      "remoteNotificationMessage": "El conector de navegador del servidor OneBerryWiki conectado es demasiado antiguo. Actualiza el servidor o instala la extensión compatible.",
+      "remoteToolbarTitle": "BerryBrowser: conector del servidor antiguo",
+      "remoteNotificationButton": "Ver detalles"
     },
     "localAuth": {
       "required": "Vinculación necesaria",

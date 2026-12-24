@@ -265,6 +265,7 @@ export default defineBackground(() => {
     controller,
     connectionKey: () => requestedConnection?.key ?? "unavailable",
     isRecording: () => video.isRecording(),
+    isRemote: () => requestedConnection?.remote === true,
   });
   attachVideoBridge(video, videoHost, (sessionId) => handleOverlayInterrupt(transport, sessionId));
   chrome.webNavigation.onBeforeNavigate.addListener((details) => {

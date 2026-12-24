@@ -9,6 +9,8 @@ interface UpgradeNoticeOptions {
   /** Public endpoint identity only; never include a remote credential. */
   connectionKey: () => string;
   isRecording: () => boolean;
+  /** Whether the active connection target is a remote OneBerryWiki server. */
+  isRemote?: () => boolean;
 }
 
 /** One owner for the shared toolbar badge, plus a notice once per browser session. */
@@ -20,8 +22,19 @@ export function attachDaemonUpgradeNotice(options: UpgradeNoticeOptions) {
   let pending = Promise.resolve();
   const notified = new Set<string>();
 
-  const copy = (key: "title" | "toolbarTitle" | "notificationMessage" | "notificationButton") =>
-    i18n.t(`popup.daemonUpgrade.${key}`, { ns: "extension" });
+  const copy = (key: "title" | "toolbarTitle" | "notificationMessage" | "notificationButton") => {
+    const remote = Boolean(options.isRemote?.());
+    const resolvedKey = remote
+      ? key === "title"
+        ? "remoteTitle"
+        : key === "toolbarTitle"
+          ? "remoteToolbarTitle"
+          : key === "notificationMessage"
+            ? "remoteNotificationMessage"
+            : "remoteNotificationButton"
+      : key;
+    return i18n.t(`popup.daemonUpgrade.${resolvedKey}`, { ns: "extension" });
+  };
 
   const currentIssue = () => (snapshot.connectionEnabled ? snapshot.daemonUpgradeRequired : null);
   const issueKey = () => {

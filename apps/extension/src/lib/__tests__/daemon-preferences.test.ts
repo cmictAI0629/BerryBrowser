@@ -120,11 +120,11 @@ describe("attachDaemonUpgradeNotice", () => {
     };
   }
 
-  function fixture(saved: Record<string, unknown> = {}) {
+  function fixture(saved: Record<string, unknown> = {}, remote = false) {
     let snapshot = { ...clean };
     let listener: (next: SnapshotInfo) => void = () => {};
     let recording = false;
-    let endpoint = `local:${DEFAULT_DAEMON_PORT}`;
+    let endpoint = remote ? "remote:server:device" : `local:${DEFAULT_DAEMON_PORT}`;
     const action = {
       setBadgeText: vi.fn(async () => {}),
       setBadgeBackgroundColor: vi.fn(async () => {}),
@@ -164,6 +164,7 @@ describe("attachDaemonUpgradeNotice", () => {
       },
       connectionKey: () => endpoint,
       isRecording: () => recording,
+      isRemote: () => remote,
     });
     disposers.push(notice.dispose);
     return {
@@ -244,6 +245,20 @@ describe("attachDaemonUpgradeNotice", () => {
     await f.update({ state: "connecting" });
     expect(f.notifications.create).toHaveBeenCalledTimes(1);
     expect(f.action.setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
+  });
+
+  it("uses server-facing copy without bsk in remote mode notifications", async () => {
+    const f = fixture({}, true);
+    await f.update({ daemonUpgradeRequired: upgrade });
+    expect(f.action.setTitle).toHaveBeenLastCalledWith({
+      title: i18n.t("popup.daemonUpgrade.remoteToolbarTitle", { ns: "extension" }),
+    });
+    expect(f.notifications.create).toHaveBeenCalledTimes(1);
+    const [, options] = f.notifications.create.mock.calls[0] as unknown as [string, { title: string; message: string; buttons: Array<{ title: string }> }];
+    expect(options.title).toBe(i18n.t("popup.daemonUpgrade.remoteTitle", { ns: "extension" }));
+    expect(options.message).toBe(i18n.t("popup.daemonUpgrade.remoteNotificationMessage", { ns: "extension" }));
+    expect(options.buttons[0]?.title).toBe(i18n.t("popup.daemonUpgrade.remoteNotificationButton", { ns: "extension" }));
+    expect(`${options.title} ${options.message}`.toLowerCase()).not.toContain("bsk");
   });
 
   it("does not publish an outdated notice after a pending storage read", async () => {

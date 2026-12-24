@@ -174,7 +174,14 @@
       "version": "Currently running: bsk {{version}}",
       "notificationMessage": "Browser tasks are unavailable. Update bsk on the computer running the browser service and make sure the running service is updated too.",
       "toolbarTitle": "BerryBrowser: update the bsk browser service",
-      "notificationButton": "View update steps"
+      "notificationButton": "View update steps",
+      "remoteTitle": "Server connector version is too old",
+      "remoteDescription": "The connected OneBerryWiki server's browser connector is too old. Browser tasks cannot run until the versions match.",
+      "remoteVersion": "Server version: {{version}}",
+      "remoteGuidance": "Ask an administrator to upgrade the server, or download the server-matched extension from Toolbox -> Connectors.",
+      "remoteNotificationMessage": "The connected OneBerryWiki server's browser connector is too old. Ask an administrator to upgrade the server or install the server-matched extension.",
+      "remoteToolbarTitle": "BerryBrowser: server connector version is too old",
+      "remoteNotificationButton": "View details"
     },
     "localAuth": {
       "required": "Pairing required",

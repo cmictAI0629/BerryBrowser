@@ -174,7 +174,14 @@
       "version": "現在実行中：bsk {{version}}",
       "notificationMessage": "ブラウザータスクを実行できません。ブラウザーサービスを実行しているコンピューターで bsk を更新し、実行中のサービスも更新されていることを確認してください。",
       "toolbarTitle": "BerryBrowser：bsk ブラウザーサービスの更新が必要です",
-      "notificationButton": "更新手順を見る"
+      "notificationButton": "更新手順を見る",
+      "remoteTitle": "サーバー接続コンポーネントのバージョンが古いです",
+      "remoteDescription": "接続先の OneBerryWiki サーバーのブラウザ接続コンポーネントが古いため、ブラウザタスクを一時的に実行できません。",
+      "remoteVersion": "現在のサーバーバージョン：{{version}}",
+      "remoteGuidance": "管理者にサーバーのアップグレードを依頼するか、「ツールボックス → コネクタ」からサーバー対応版の拡張機能をダウンロードして再インストールしてください。",
+      "remoteNotificationMessage": "接続先の OneBerryWiki サーバーのブラウザ接続コンポーネントが古いです。サーバーのアップグレードまたは対応版拡張機能のインストールを行ってください。",
+      "remoteToolbarTitle": "BerryBrowser：サーバー接続コンポーネントのバージョンが古いです",
+      "remoteNotificationButton": "詳細を見る"
     },
     "localAuth": {
       "required": "ペアリングが必要",

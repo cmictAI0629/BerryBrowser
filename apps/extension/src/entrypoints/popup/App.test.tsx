@@ -263,6 +263,40 @@ describe("App", () => {
     expect(screen.queryByText("复制失败，请手动复制上方命令。")).toBeNull();
   });
 
+  it("hides bsk cli guidance in remote mode and shows server upgrade instructions", async () => {
+    vi.stubGlobal("chrome", {
+      storage: {
+        local: {
+          get: vi.fn().mockResolvedValue({ bsk_connection_mode: "remote" }),
+        },
+        onChanged: {
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+        },
+      },
+    });
+    mockUseConnectionState.mockReturnValue({
+      snapshot: {
+        ...baseSnapshot,
+        lastError: "version_too_old: protocol major mismatch",
+        daemonUpgradeRequired: {
+          daemonVersion: "0.3.2",
+          daemonProtocolVersion: "1.3",
+          requiredProtocolVersion: "2.0",
+        },
+      },
+      statusState: "disconnected",
+      setLabel,
+      setConnectionEnabled,
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "服务端连接组件版本过旧" })).toBeTruthy();
+    expect(screen.getByText("当前服务端版本：0.3.2")).toBeTruthy();
+    expect(screen.getByText(/下载服务器配套版本/)).toBeTruthy();
+    expect(screen.queryByText("bsk update")).toBeNull();
+    expect(screen.queryByRole("button", { name: "复制命令" })).toBeNull();
+  });
+
   it("does not render record UI on the main view", () => {
     render(<App />);
 
